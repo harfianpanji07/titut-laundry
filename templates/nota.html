@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+{% block title %}Nota #{{ transaksi.kode_transaksi or transaksi.id }} — Putra Laundry{% endblock %}
+
+{% block content %}
+<div class="max-w-md mx-auto">
+
+  <!-- TOMBOL AKSI (Hilang otomatis saat di-Print) -->
+  <div class="no-print flex flex-wrap items-center justify-between gap-2 mb-5">
+    <a href="{{ url_for('dashboard') }}" class="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50 transition">
+      ← Dashboard
+    </a>
+
+    <div class="flex items-center gap-2">
+      <!-- Tombol Kirim WhatsApp -->
+      <button type="button" onclick="kirimWhatsApp()" 
+              class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition">
+        <span>💬</span> Kirim WA
+      </button>
+
+      <!-- Tombol Cetak Struk -->
+      <button type="button" onclick="window.print()" 
+              class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-xs transition">
+        <span>🖨️</span> Cetak Nota
+      </button>
+    </div>
+  </div>
+
+  <!-- KERTAS STRUK / NOTA -->
+  <div id="areaNota" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 text-slate-800 print:border-none print:shadow-none print:p-2">
+    
+    <!-- Header Outlet -->
+    <div class="text-center border-b border-dashed border-slate-300 pb-4">
+      <h2 class="text-lg font-extrabold tracking-tight text-slate-900 uppercase">PUTRA LAUNDRY</h2>
+      <p class="text-[11px] text-slate-500 mt-0.5">Cabang Utama • Layanan Cuci Bersih & Wangi</p>
+      <p class="text-[11px] text-slate-500">Telp / WA: 0812-3456-7890</p>
+    </div>
+
+    <!-- Info Transaksi & Pelanggan -->
+    <div class="py-3.5 border-b border-dashed border-slate-300 text-xs space-y-1.5">
+      <div class="flex justify-between">
+        <span class="text-slate-500">No. Nota</span>
+        <span class="font-bold text-slate-900">#{{ transaksi.kode_transaksi or ('TRX-' ~ transaksi.id) }}</span>
+      </div>
+      <div class="flex justify-between">
+        <span class="text-slate-500">Tanggal Masuk</span>
+        <span class="font-medium">{{ transaksi.tanggal_masuk or transaksi.created_at }}</span>
+      </div>
+      <div class="flex justify-between">
+        <span class="text-slate-500">Estimasi Selesai</span>
+        <span class="font-semibold text-sky-700">{{ transaksi.estimasi_selesai or '-' }}</span>
+      </div>
+      <div class="flex justify-between pt-1">
+        <span class="text-slate-500">Pelanggan</span>
+        <span class="font-bold text-slate-900">{{ transaksi.nama_pelanggan }}</span>
+      </div>
+      <div class="flex justify-between">
+        <span class="text-slate-500">No. WhatsApp</span>
+        <span class="font-medium">{{ transaksi.no_hp or '-' }}</span>
+      </div>
+      <div class="flex justify-between">
+        <span class="text-slate-500">Kasir</span>
+        <span class="font-medium">{{ transaksi.nama_kasir or session.get('nama', 'Admin') }}</span>
+      </div>
+    </div>
+
+    <!-- Daftar Item Cucian -->
+    <div class="py-3.5 border-b border-dashed border-slate-300">
+      <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">Rincian Layanan</p>
+      <div class="space-y-2.5 text-xs">
+        {% for item in detail_items %}
+        <div class="flex justify-between items-start gap-2">
+          <div>
+            <p class="font-bold text-slate-800">{{ item.nama_layanan }}</p>
+            <p class="text-[11px] text-slate-500">
+              {{ item.qty }} {{ item.satuan or 'kg' }} × Rp {{ "{:,.0f}".format(item.harga_satuan or item.harga).replace(",", ".") }}
+            </p>
+          </div>
+          <p class="font-bold text-slate-900 shrink-0">
+            Rp {{ "{:,.0f}".format(item.subtotal).replace(",", ".") }}
+          </p>
+        </div>
+        {% endfor %}
+      </div>
+
+      {% if transaksi.catatan %}
+      <div class="mt-3 p-2.5 rounded-lg bg-slate-50 text-[11px] text-slate-600">
+        <strong>Catatan:</strong> {{ transaksi.catatan }}
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Total & Status Bayar -->
+    <div class="py-3.5 border-b border-dashed border-slate-300 space-y-1.5 text-xs">
+      <div class="flex justify-between items-center text-sm">
+        <span class="font-bold text-slate-700">TOTAL TAGIHAN</span>
+        <span class="font-extrabold text-base text-slate-900">
+          Rp {{ "{:,.0f}".format(transaksi.total_harga).replace(",", ".") }}
+        </span>
+      </div>
+      <div class="flex justify-between items-center pt-1">
+        <span class="text-slate-500">Status Pembayaran</span>
+        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold
+          {{ 'bg-emerald-100 text-emerald-700' if transaksi.status_bayar == 'Lunas' else 'bg-amber-100 text-amber-700' }}">
+          {{ transaksi.status_bayar or 'Belum Lunas' }}
+        </span>
+      </div>
+      {% if transaksi.metode_bayar %}
+      <div class="flex justify-between items-center">
+        <span class="text-slate-500">Metode Bayar</span>
+        <span class="font-medium">{{ transaksi.metode_bayar }}</span>
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Footer Nota -->
+    <div class="pt-4 text-center space-y-1">
+      <p class="text-xs font-semibold text-slate-700">Terima kasih telah mempercayakan cucian Anda!</p>
+      <p class="text-[10px] text-slate-400 leading-relaxed">
+        Harap bawa nota ini saat pengambilan.<br>
+        Komplain maksimal 1×24 jam setelah cucian diambil.
+      </p>
+    </div>
+
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<div id="notaData" class="hidden"
+     data-no-nota="{{ transaksi.kode_transaksi or ('TRX-' ~ transaksi.id) }}"
+     data-pelanggan="{{ transaksi.nama_pelanggan }}"
+     data-no-hp="{{ transaksi.no_hp or '' }}"
+     data-masuk="{{ transaksi.tanggal_masuk or transaksi.created_at }}"
+     data-estimasi="{{ transaksi.estimasi_selesai or '-' }}"
+     data-total="{{ transaksi.total_harga }}"
+     data-status="{{ transaksi.status_bayar or 'Belum Lunas' }}">
+  {% for item in detail_items %}
+  <span class="nota-item"
+        data-nama="{{ item.nama_layanan }}"
+        data-qty="{{ item.qty }}"
+        data-satuan="{{ item.satuan or 'kg' }}"
+        data-subtotal="{{ item.subtotal }}"></span>
+  {% endfor %}
+</div>
+
+<script>
+  function kirimWhatsApp() {
+    const el = document.getElementById("notaData");
+
+    let rawHp = (el.dataset.noHp || "").replace(/[^0-9]/g, "");
+    if (!rawHp) {
+      alert("Nomor WhatsApp pelanggan tidak tersedia!");
+      return;
+    }
+    if (rawHp.startsWith("0")) {
+      rawHp = "62" + rawHp.substring(1);
+    }
+
+    const items = Array.from(el.querySelectorAll(".nota-item"));
+    const itemsText = items.map(item => {
+      const subtotal = Math.round(parseFloat(item.dataset.subtotal) || 0).toLocaleString("id-ID");
+      return `- ${item.dataset.nama} (${item.dataset.qty} ${item.dataset.satuan}): Rp ${subtotal}`;
+    }).join("\n");
+
+    const totalFormatted = Math.round(parseFloat(el.dataset.total) || 0).toLocaleString("id-ID");
+
+    const pesan =
+`*NOTA ELEKTRONIK - PUTRA LAUNDRY* 🧺
+----------------------------------
+No. Nota : *#${el.dataset.noNota}*
+Pelanggan: *${el.dataset.pelanggan}*
+Masuk    : ${el.dataset.masuk}
+Estimasi : ${el.dataset.estimasi}
+
+*Rincian Layanan:*
+${itemsText}
+
+----------------------------------
+*Total Tagihan : Rp ${totalFormatted}*
+*Status Bayar  : ${el.dataset.status}*
+----------------------------------
+Terima kasih telah menggunakan jasa Putra Laundry! 🙏`;
+
+    const waUrl = `https://wa.me/${rawHp}?text=${encodeURIComponent(pesan)}`;
+    window.open(waUrl, "_blank");
+  }
+</script>
+{% endblock %}

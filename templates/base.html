@@ -8,23 +8,27 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     body { font-family: 'Plus Jakarta Sans', sans-serif; }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: white !important; }
+      main { padding: 0 !important; margin: 0 !important; }
+    }
   </style>
 </head>
 <body class="bg-[#F8FAFC] text-slate-800 antialiased overflow-x-hidden">
 
   <div class="min-h-screen flex relative">
     <!-- OVERLAY BACKDROP MOBILE -->
-    <div id="sidebarOverlay" onclick="toggleSidebar()" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-30 hidden lg:hidden transition-opacity"></div>
+    <div id="sidebarOverlay" onclick="toggleSidebar()" class="no-print fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-30 hidden lg:hidden transition-opacity"></div>
 
-    <!-- SIDEBAR (Slide-in di Mobile, Fixed di Desktop) -->
-    <aside id="appSidebar" class="w-64 bg-white border-r border-slate-200/80 flex flex-col justify-between fixed inset-y-0 left-0 z-40 transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out">
+    <!-- SIDEBAR -->
+    <aside id="appSidebar" class="no-print w-64 bg-white border-r border-slate-200/80 flex flex-col justify-between fixed inset-y-0 left-0 z-40 transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out">
       <div>
         <div class="p-6 pb-4 flex items-start justify-between">
           <div>
             <h1 class="text-lg font-bold text-sky-700 leading-tight">Putra<br>Laundry</h1>
             <p class="text-[11px] font-medium text-slate-400 mt-0.5">POS & Management</p>
           </div>
-          <!-- Tombol Tutup Sidebar di Mobile -->
           <button type="button" onclick="toggleSidebar()" class="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100">
             ✕
           </button>
@@ -45,17 +49,23 @@
             <span>📊</span> Dashboard
           </a>
 
+          {% if session.get('role') == 'pegawai' %}
+          <a href="{{ url_for('transaksi_baru') }}" 
+             class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm transition {{ 'bg-sky-600 text-white font-semibold shadow-sm' if 'transaksi' in (request.endpoint or '') else 'text-slate-600 font-medium hover:bg-slate-50' }}">
+            <span>🧾</span> Transaksi Baru
+          </a>
+          {% endif %}
+
           <a href="{{ url_for('pelanggan_list') }}" 
              class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm transition {{ 'bg-sky-600 text-white font-semibold shadow-sm' if 'pelanggan' in (request.endpoint or '') else 'text-slate-600 font-medium hover:bg-slate-50' }}">
             <span>👥</span> Data Pelanggan
           </a>
 
-          {% if session.get('role') == 'owner' %}
+          <!-- Bisa dilihat oleh Pegawai maupun Owner -->
           <a href="{{ url_for('layanan_list') }}" 
              class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm transition {{ 'bg-sky-600 text-white font-semibold shadow-sm' if 'layanan' in (request.endpoint or '') else 'text-slate-600 font-medium hover:bg-slate-50' }}">
             <span>🧺</span> Layanan & Tarif
           </a>
-          {% endif %}
         </nav>
       </div>
 
@@ -79,9 +89,8 @@
     <!-- MAIN WRAPPER -->
     <div class="flex-1 lg:ml-64 flex flex-col min-h-screen w-full min-w-0">
       <!-- TOPBAR -->
-      <header class="h-16 bg-white border-b border-slate-200/80 px-4 sm:px-6 lg:px-8 flex items-center justify-between sticky top-0 z-20">
+      <header class="no-print h-16 bg-white border-b border-slate-200/80 px-4 sm:px-6 lg:px-8 flex items-center justify-between sticky top-0 z-20">
         <div class="flex items-center gap-2.5">
-          <!-- Tombol Hamburger Mobile -->
           <button type="button" onclick="toggleSidebar()" aria-label="Buka Menu" class="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 active:scale-95 transition">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
@@ -108,7 +117,7 @@
       <main class="p-4 sm:p-6 lg:p-8 flex-1 w-full max-w-full overflow-x-hidden">
         {% with messages = get_flashed_messages(with_categories=true) %}
           {% if messages %}
-            <div class="mb-5 space-y-2">
+            <div class="no-print mb-5 space-y-2">
               {% for category, message in messages %}
                 <div class="p-3.5 rounded-xl border text-xs font-semibold flex items-center gap-2
                   {{ 'bg-rose-50 border-rose-200 text-rose-700' if category in ['danger', 'error'] else 'bg-emerald-50 border-emerald-200 text-emerald-700' }}">
@@ -140,7 +149,6 @@
     document.addEventListener("DOMContentLoaded", () => {
       gsap.registerPlugin(ScrollTrigger);
 
-      // 1. Animasi halus saat halaman dibuka (fade-up konten utama)
       gsap.from("main > div", {
         y: 16,
         opacity: 0,
@@ -150,7 +158,6 @@
         clearProps: "transform"
       });
 
-      // 2. Efek hover interaktif pada tombol & kartu
       document.querySelectorAll(".gsap-card").forEach((card) => {
         card.addEventListener("mouseenter", () => {
           gsap.to(card, { y: -3, duration: 0.2, ease: "power1.out" });
@@ -159,25 +166,9 @@
           gsap.to(card, { y: 0, duration: 0.2, ease: "power1.out" });
         });
       });
-
-      // 3. Animasi baris tabel muncul bertahap saat di-scroll
-      const tableRows = document.querySelectorAll("tbody tr");
-      if (tableRows.length > 0) {
-        gsap.from(tableRows, {
-          scrollTrigger: {
-            trigger: "table",
-            start: "top 88%",
-            once: true
-          },
-          x: -10,
-          opacity: 0,
-          duration: 0.35,
-          stagger: 0.04,
-          ease: "power1.out"
-        });
-      }
     });
   </script>
 
+  {% block scripts %}{% endblock %}
 </body>
 </html>

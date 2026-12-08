@@ -9,11 +9,20 @@
       <span>🧺</span> Master Katalog & Harga
     </div>
     <h2 class="text-2xl font-bold text-slate-800">Layanan & Tarif Laundry</h2>
-    <p class="text-xs text-slate-500 mt-0.5">Kelola daftar paket cucian, tarif per kilogram, dan estimasi jam pengerjaan.</p>
+    <p class="text-xs text-slate-500 mt-0.5">
+      {% if session.get('role') == 'pegawai' %}
+        Kelola daftar paket cucian, tarif per kilogram, dan estimasi jam pengerjaan.
+      {% else %}
+        Daftar paket cucian, tarif per kilogram, dan estimasi jam pengerjaan yang berlaku.
+      {% endif %}
+    </p>
   </div>
+
+  {% if session.get('role') == 'pegawai' %}
   <a href="{{ url_for('layanan_tambah') }}" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-xl shadow-sm transition">
     <span class="text-base leading-none">+</span> Tambah Layanan
   </a>
+  {% endif %}
 </div>
 
 <!-- Tabel Daftar Layanan -->
@@ -43,7 +52,9 @@
           <th class="py-3.5 px-4">Tarif / Kg</th>
           <th class="py-3.5 px-4">Estimasi Waktu</th>
           <th class="py-3.5 px-4">Status</th>
+          {% if session.get('role') == 'pegawai' %}
           <th class="py-3.5 px-5 text-right">Aksi</th>
+          {% endif %}
         </tr>
       </thead>
       <tbody class="divide-y divide-slate-100 text-xs">
@@ -62,15 +73,17 @@
               <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200">Nonaktif</span>
             {% endif %}
           </td>
+          {% if session.get('role') == 'pegawai' %}
           <td class="py-3.5 px-5 text-right">
             <a href="{{ url_for('layanan_ubah', lid=item.id) }}" class="inline-block px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-sky-50 text-slate-600 hover:text-sky-700 font-semibold transition">
               Ubah
             </a>
           </td>
+          {% endif %}
         </tr>
         {% else %}
         <tr>
-          <td colspan="6" class="py-10 text-center text-slate-400">Belum ada data layanan tersimpan.</td>
+          <td colspan="{{ 6 if session.get('role') == 'pegawai' else 5 }}" class="py-10 text-center text-slate-400">Belum ada data layanan tersimpan.</td>
         </tr>
         {% endfor %}
       </tbody>

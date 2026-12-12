@@ -50,35 +50,6 @@ def pegawai_required(view):
     return login_required(wrapped)
 
 
-def ensure_transaksi_tables():
-    """Memastikan tabel transaksi & detail_transaksi tersedia di MySQL."""
-    execute("""
-        CREATE TABLE IF NOT EXISTS transaksi (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            kode_transaksi VARCHAR(30) NOT NULL,
-            pelanggan_id INT NOT NULL,
-            user_id INT NOT NULL,
-            tanggal_masuk DATETIME DEFAULT CURRENT_TIMESTAMP,
-            estimasi_selesai DATETIME NULL,
-            total_harga DECIMAL(12,2) NOT NULL DEFAULT 0,
-            status_bayar VARCHAR(30) NOT NULL DEFAULT 'Belum Lunas',
-            metode_bayar VARCHAR(30) NULL,
-            status_cucian VARCHAR(30) NOT NULL DEFAULT 'Proses',
-            catatan TEXT NULL
-        )
-    """)
-    execute("""
-        CREATE TABLE IF NOT EXISTS detail_transaksi (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            transaksi_id INT NOT NULL,
-            layanan_id INT NOT NULL,
-            qty DECIMAL(8,2) NOT NULL DEFAULT 1,
-            harga_satuan DECIMAL(12,2) NOT NULL DEFAULT 0,
-            subtotal DECIMAL(12,2) NOT NULL DEFAULT 0
-        )
-    """)
-
-
 # ---------------------------------------------------------------- auth (US-01)
 @app.route("/login", methods=["GET", "POST"])
 def login():
@@ -228,49 +199,50 @@ def layanan_ubah(lid):
 @app.route("/transaksi/baru", methods=["GET", "POST"])
 @pegawai_required
 def transaksi_baru():
-    ensure_transaksi_tables()
     if request.method == "POST":
         pelanggan_id = request.form.get("pelanggan_id")
         estimasi_selesai = request.form.get("estimasi_selesai") or None
         layanan_ids = request.form.getlist("layanan_id[]")
         qtys = request.form.getlist("qty[]")
-        catatan = request.form.get("catatan", "").strip() or None
-        status_bayar = request.form.get("status_bayar", "Belum Lunas")
-        metode_bayar = request.form.get("metode_bayar") if status_bayar == "Lunas" else None
+        keterangan = request.form.get("catatan", "").strip() or None
+        status_pembayaran = request.form.get("status_bayar", "Belum Lunas")
 
         if not pelanggan_id or not layanan_ids:
             flash("Pilih pelanggan dan minimal satu layanan.", "danger")
         else:
             items_valid = []
-            total_harga = 0.0
+            total_biaya = 0.0
+            total_berat = 0.0
             for lid, q in zip(layanan_ids, qtys):
                 if not lid:
                     continue
                 layanan = query_one("SELECT id, tarif_per_kg FROM layanan WHERE id = %s", (lid,))
-                qty_val = float(q or 0)
-                if layanan and qty_val > 0:
-                    harga = float(layanan["tarif_per_kg"])
-                    subtotal = harga * qty_val
-                    total_harga += subtotal
-                    items_valid.append((layanan["id"], qty_val, harga, subtotal))
+                berat_val = float(q or 0)
+                if layanan and berat_val > 0:
+                    tarif = float(layanan["tarif_per_kg"])
+                    subtotal = tarif * berat_val
+                    total_biaya += subtotal
+                    total_berat += berat_val
+                    items_valid.append((layanan["id"], berat_val, tarif, subtotal))
 
             if not items_valid:
                 flash("Layanan atau berat cucian tidak valid.", "danger")
             else:
-                kode = "TRX-" + datetime.now().strftime("%Y%m%d%H%M%S")
+                # Format maksimal 20 karakter sesuai varchar(20) di database
+                no_trx = "TRX-" + datetime.now().strftime("%y%m%d%H%M%S")
                 execute(
-                    "INSERT INTO transaksi (kode_transaksi, pelanggan_id, user_id, "
-                    "estimasi_selesai, total_harga, status_bayar, metode_bayar, catatan) "
+                    "INSERT INTO transaksi (no_transaksi, pelanggan_id, user_id, "
+                    "estimasi_selesai, total_berat, total_biaya, status_pembayaran, keterangan) "
                     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                    (kode, pelanggan_id, session["user_id"], estimasi_selesai,
-                     total_harga, status_bayar, metode_bayar, catatan)
+                    (no_trx, pelanggan_id, session["user_id"], estimasi_selesai,
+                     total_berat, total_biaya, status_pembayaran, keterangan)
                 )
-                trx = query_one("SELECT id FROM transaksi WHERE kode_transaksi = %s", (kode,))
-                for lid, qty_val, harga, subtotal in items_valid:
+                trx = query_one("SELECT id FROM transaksi WHERE no_transaksi = %s", (no_trx,))
+                for lid, berat_val, tarif, subtotal in items_valid:
                     execute(
-                        "INSERT INTO detail_transaksi (transaksi_id, layanan_id, qty, "
-                        "harga_satuan, subtotal) VALUES (%s, %s, %s, %s, %s)",
-                        (trx["id"], lid, qty_val, harga, subtotal)
+                        "INSERT INTO detail_transaksi (transaksi_id, layanan_id, berat_kg, "
+                        "tarif_per_kg, subtotal) VALUES (%s, %s, %s, %s, %s)",
+                        (trx["id"], lid, berat_val, tarif, subtotal)
                     )
                 flash("Transaksi berhasil disimpan!", "success")
                 return redirect(url_for("nota_transaksi", tid=trx["id"]))
@@ -283,9 +255,15 @@ def transaksi_baru():
 @app.route("/transaksi/<int:tid>/nota")
 @login_required
 def nota_transaksi(tid):
-    ensure_transaksi_tables()
     trx = query_one("""
-        SELECT t.*, p.nama AS nama_pelanggan, p.no_whatsapp AS no_hp, u.nama AS nama_kasir
+        SELECT t.*,
+               t.no_transaksi AS kode_transaksi,
+               t.total_biaya AS total_harga,
+               t.status_pembayaran AS status_bayar,
+               t.keterangan AS catatan,
+               p.nama AS nama_pelanggan,
+               p.no_whatsapp AS no_hp,
+               u.nama AS nama_kasir
         FROM transaksi t
         JOIN pelanggan p ON t.pelanggan_id = p.id
         LEFT JOIN users u ON t.user_id = u.id
@@ -295,7 +273,11 @@ def nota_transaksi(tid):
         abort(404)
 
     items = query_all("""
-        SELECT dt.*, l.nama_layanan, 'kg' AS satuan
+        SELECT dt.*,
+               dt.berat_kg AS qty,
+               dt.tarif_per_kg AS harga_satuan,
+               l.nama_layanan,
+               'kg' AS satuan
         FROM detail_transaksi dt
         JOIN layanan l ON dt.layanan_id = l.id
         WHERE dt.transaksi_id = %s

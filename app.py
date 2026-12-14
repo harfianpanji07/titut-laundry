@@ -17,13 +17,15 @@ app.teardown_appcontext(close_db)
 # ---------------------------------------------------------------- util
 @app.template_filter("rupiah")
 def rupiah(value):
+    """Format angka menjadi string mata uang Rupiah."""
     try:
-        return "Rp {:,.0f}".format(float(value or 0)).replace(",", ".")
+        return f"Rp {float(value or 0):,.0f}".replace(",", ".")
     except (TypeError, ValueError):
         return "Rp 0"
 
 
 def login_required(view):
+    """Decorator memastikan pengguna sudah login."""
     @wraps(view)
     def wrapped(*args, **kwargs):
         if "user_id" not in session:
@@ -33,6 +35,7 @@ def login_required(view):
 
 
 def owner_required(view):
+    """Decorator membatasi akses khusus role owner."""
     @wraps(view)
     def wrapped(*args, **kwargs):
         if session.get("role") != "owner":
@@ -42,6 +45,7 @@ def owner_required(view):
 
 
 def pegawai_required(view):
+    """Decorator membatasi akses khusus role pegawai."""
     @wraps(view)
     def wrapped(*args, **kwargs):
         if session.get("role") != "pegawai":
@@ -53,6 +57,7 @@ def pegawai_required(view):
 # ---------------------------------------------------------------- auth (US-01)
 @app.route("/login", methods=["GET", "POST"])
 def login():
+    """Menampilkan halaman login dan memproses autentikasi pengguna."""
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
@@ -75,6 +80,7 @@ def login():
 
 @app.route("/logout")
 def logout():
+    """Menghapus sesi pengguna dan mengarahkan ke halaman login."""
     session.clear()
     return redirect(url_for("login"))
 
@@ -83,6 +89,7 @@ def logout():
 @app.route("/")
 @login_required
 def dashboard():
+    """Menampilkan ringkasan dashboard, antrian pekerjaan, dan pengingat selesai."""
     ringkasan = query_one("SELECT * FROM v_dashboard") if session["role"] == "owner" else None
     antrian = query_all("SELECT * FROM v_antrian_pekerjaan LIMIT 20")
     reminder = query_all("SELECT * FROM v_reminder_selesai ORDER BY tanggal_selesai")
@@ -94,6 +101,7 @@ def dashboard():
 @app.route("/pelanggan")
 @login_required
 def pelanggan_list():
+    """Menampilkan daftar pelanggan dengan pencarian nama atau nomor WhatsApp."""
     q = request.args.get("q", "").strip()
     rows = query_all(
         "SELECT id, nama, no_whatsapp, alamat, is_member FROM pelanggan "
@@ -105,6 +113,7 @@ def pelanggan_list():
 @app.route("/pelanggan/tambah", methods=["GET", "POST"])
 @login_required
 def pelanggan_tambah():
+    """Menambahkan data pelanggan baru ke database."""
     if request.method == "POST":
         nama = request.form.get("nama", "").strip()
         wa = request.form.get("no_whatsapp", "").strip()
@@ -124,6 +133,7 @@ def pelanggan_tambah():
 @app.route("/pelanggan/<int:pid>/ubah", methods=["GET", "POST"])
 @login_required
 def pelanggan_ubah(pid):
+    """Memperbarui data pelanggan berdasarkan ID."""
     p = query_one("SELECT * FROM pelanggan WHERE id = %s", (pid,))
     if not p:
         abort(404)
@@ -143,10 +153,11 @@ def pelanggan_ubah(pid):
     return render_template("pelanggan_form.html", p=p)
 
 
-# ---------------------------------------------------------------- layanan & tarif (US-03: lihat semua, ubah khusus pegawai)
+# ---------------------------------------------------------------- layanan & tarif (US-03)
 @app.route("/layanan")
 @login_required
 def layanan_list():
+    """Menampilkan daftar seluruh layanan dan tarif per kilogram."""
     rows = query_all("SELECT * FROM layanan ORDER BY nama_layanan")
     return render_template("layanan_list.html", rows=rows)
 
@@ -154,6 +165,7 @@ def layanan_list():
 @app.route("/layanan/tambah", methods=["GET", "POST"])
 @pegawai_required
 def layanan_tambah():
+    """Menambahkan jenis layanan laundry baru (khusus pegawai)."""
     if request.method == "POST":
         try:
             nama = request.form["nama_layanan"].strip()
@@ -174,6 +186,7 @@ def layanan_tambah():
 @app.route("/layanan/<int:lid>/ubah", methods=["GET", "POST"])
 @pegawai_required
 def layanan_ubah(lid):
+    """Memperbarui tarif, estimasi jam, dan status layanan (khusus pegawai)."""
     l = query_one("SELECT * FROM layanan WHERE id = %s", (lid,))
     if not l:
         abort(404)
@@ -196,65 +209,83 @@ def layanan_ubah(lid):
 
 
 # ---------------------------------------------------------------- transaksi & nota (Sprint 2)
+def _parse_transaksi_items(layanan_ids, qtys):
+    """Memvalidasi rincian layanan dan menghitung total berat serta total biaya."""
+    items_valid = []
+    total_biaya = 0.0
+    total_berat = 0.0
+    for lid, qty_str in zip(layanan_ids, qtys):
+        if not lid:
+            continue
+        layanan = query_one("SELECT id, tarif_per_kg FROM layanan WHERE id = %s", (lid,))
+        berat_val = float(qty_str or 0)
+        if layanan and berat_val > 0:
+            tarif = float(layanan["tarif_per_kg"])
+            subtotal = tarif * berat_val
+            total_biaya += subtotal
+            total_berat += berat_val
+            items_valid.append((layanan["id"], berat_val, tarif, subtotal))
+    return items_valid, total_berat, total_biaya
+
+
+def _simpan_transaksi(header_data, items_valid):
+    """Menyimpan header dan detail transaksi ke database lalu mengembalikan ID transaksi."""
+    no_trx = "TRX-" + datetime.now().strftime("%y%m%d%H%M%S")
+    execute(
+        "INSERT INTO transaksi (no_transaksi, pelanggan_id, user_id, "
+        "estimasi_selesai, total_berat, total_biaya, status_pembayaran, keterangan) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+        (no_trx, *header_data)
+    )
+    trx = query_one("SELECT id FROM transaksi WHERE no_transaksi = %s", (no_trx,))
+    for lid, berat_val, tarif, subtotal in items_valid:
+        execute(
+            "INSERT INTO detail_transaksi (transaksi_id, layanan_id, berat_kg, "
+            "tarif_per_kg, subtotal) VALUES (%s, %s, %s, %s, %s)",
+            (trx["id"], lid, berat_val, tarif, subtotal)
+        )
+    return trx["id"]
+
+
 @app.route("/transaksi/baru", methods=["GET", "POST"])
 @pegawai_required
 def transaksi_baru():
+    """Menampilkan form transaksi baru dan menyimpan pesanan cucian."""
     if request.method == "POST":
         pelanggan_id = request.form.get("pelanggan_id")
-        estimasi_selesai = request.form.get("estimasi_selesai") or None
         layanan_ids = request.form.getlist("layanan_id[]")
         qtys = request.form.getlist("qty[]")
-        keterangan = request.form.get("catatan", "").strip() or None
-        status_pembayaran = request.form.get("status_bayar", "Belum Lunas")
-
         if not pelanggan_id or not layanan_ids:
             flash("Pilih pelanggan dan minimal satu layanan.", "danger")
         else:
-            items_valid = []
-            total_biaya = 0.0
-            total_berat = 0.0
-            for lid, q in zip(layanan_ids, qtys):
-                if not lid:
-                    continue
-                layanan = query_one("SELECT id, tarif_per_kg FROM layanan WHERE id = %s", (lid,))
-                berat_val = float(q or 0)
-                if layanan and berat_val > 0:
-                    tarif = float(layanan["tarif_per_kg"])
-                    subtotal = tarif * berat_val
-                    total_biaya += subtotal
-                    total_berat += berat_val
-                    items_valid.append((layanan["id"], berat_val, tarif, subtotal))
-
+            items_valid, total_berat, total_biaya = _parse_transaksi_items(layanan_ids, qtys)
             if not items_valid:
                 flash("Layanan atau berat cucian tidak valid.", "danger")
             else:
-                # Format maksimal 20 karakter sesuai varchar(20) di database
-                no_trx = "TRX-" + datetime.now().strftime("%y%m%d%H%M%S")
-                execute(
-                    "INSERT INTO transaksi (no_transaksi, pelanggan_id, user_id, "
-                    "estimasi_selesai, total_berat, total_biaya, status_pembayaran, keterangan) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                    (no_trx, pelanggan_id, session["user_id"], estimasi_selesai,
-                     total_berat, total_biaya, status_pembayaran, keterangan)
+                header = (
+                    pelanggan_id,
+                    session["user_id"],
+                    request.form.get("estimasi_selesai") or None,
+                    total_berat,
+                    total_biaya,
+                    request.form.get("status_bayar", "Belum Lunas"),
+                    request.form.get("catatan", "").strip() or None,
                 )
-                trx = query_one("SELECT id FROM transaksi WHERE no_transaksi = %s", (no_trx,))
-                for lid, berat_val, tarif, subtotal in items_valid:
-                    execute(
-                        "INSERT INTO detail_transaksi (transaksi_id, layanan_id, berat_kg, "
-                        "tarif_per_kg, subtotal) VALUES (%s, %s, %s, %s, %s)",
-                        (trx["id"], lid, berat_val, tarif, subtotal)
-                    )
+                tid = _simpan_transaksi(header, items_valid)
                 flash("Transaksi berhasil disimpan!", "success")
-                return redirect(url_for("nota_transaksi", tid=trx["id"]))
+                return redirect(url_for("nota_transaksi", tid=tid))
 
     pelanggan = query_all("SELECT id, nama, no_whatsapp, alamat FROM pelanggan ORDER BY nama")
-    layanan = query_all("SELECT id, nama_layanan, tarif_per_kg FROM layanan WHERE aktif = 1 ORDER BY nama_layanan")
+    layanan = query_all(
+        "SELECT id, nama_layanan, tarif_per_kg FROM layanan WHERE aktif = 1 ORDER BY nama_layanan"
+    )
     return render_template("transaksi_baru.html", pelanggan_list=pelanggan, layanan_list=layanan)
 
 
 @app.route("/transaksi/<int:tid>/nota")
 @login_required
 def nota_transaksi(tid):
+    """Menampilkan halaman nota cetak dan ringkasan kirim WhatsApp."""
     trx = query_one("""
         SELECT t.*,
                t.no_transaksi AS kode_transaksi,
@@ -286,12 +317,15 @@ def nota_transaksi(tid):
 
 
 @app.errorhandler(403)
-def forbidden(e):
-    return render_template("error.html", kode=403, pesan="Anda tidak memiliki akses ke halaman ini."), 403
+def forbidden(_err):
+    """Menampilkan halaman error 403 ketika akses ditolak."""
+    return render_template("error.html", kode=403,
+                           pesan="Anda tidak memiliki akses ke halaman ini."), 403
 
 
 @app.errorhandler(404)
-def not_found(e):
+def not_found(_err):
+    """Menampilkan halaman error 404 ketika halaman tidak ditemukan."""
     return render_template("error.html", kode=404, pesan="Halaman tidak ditemukan."), 404
 
 

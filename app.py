@@ -228,13 +228,38 @@ def _parse_transaksi_items(layanan_ids, qtys):
     return items_valid, total_berat, total_biaya
 
 
+def _resolve_pelanggan_id(form):
+    """Mengambil ID pelanggan lama atau langsung mendaftarkan pelanggan baru dari form."""
+    mode = form.get("mode_pelanggan", "lama")
+    if mode == "baru":
+        nama = form.get("pelanggan_nama_baru", "").strip()
+        wa = form.get("pelanggan_wa_baru", "").strip()
+        alamat = form.get("pelanggan_alamat_baru", "").strip() or None
+        is_member = 1 if form.get("pelanggan_member_baru") else 0
+        if not nama or not wa:
+            return None
+        execute(
+            "INSERT INTO pelanggan (nama, no_whatsapp, alamat, is_member) "
+            "VALUES (%s, %s, %s, %s)",
+            (nama, wa, alamat, is_member)
+        )
+        row = query_one(
+            "SELECT id FROM pelanggan WHERE nama = %s AND no_whatsapp = %s "
+            "ORDER BY id DESC LIMIT 1",
+            (nama, wa)
+        )
+        return row["id"] if row else None
+    return form.get("pelanggan_id") or None
+
+
 def _simpan_transaksi(header_data, items_valid):
     """Menyimpan header dan detail transaksi ke database lalu mengembalikan ID transaksi."""
     no_trx = "TRX-" + datetime.now().strftime("%y%m%d%H%M%S")
     execute(
         "INSERT INTO transaksi (no_transaksi, pelanggan_id, user_id, "
-        "estimasi_selesai, total_berat, total_biaya, status_pembayaran, keterangan) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+        "estimasi_selesai, total_berat, total_biaya, status_pembayaran, "
+        "metode_pembayaran, status_pengambilan, keterangan) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         (no_trx, *header_data)
     )
     trx = query_one("SELECT id FROM transaksi WHERE no_transaksi = %s", (no_trx,))
@@ -252,23 +277,29 @@ def _simpan_transaksi(header_data, items_valid):
 def transaksi_baru():
     """Menampilkan form transaksi baru dan menyimpan pesanan cucian."""
     if request.method == "POST":
-        pelanggan_id = request.form.get("pelanggan_id")
+        pelanggan_id = _resolve_pelanggan_id(request.form)
         layanan_ids = request.form.getlist("layanan_id[]")
         qtys = request.form.getlist("qty[]")
         if not pelanggan_id or not layanan_ids:
-            flash("Pilih pelanggan dan minimal satu layanan.", "danger")
+            flash("Lengkapi data pelanggan dan pilih minimal satu layanan.", "danger")
         else:
             items_valid, total_berat, total_biaya = _parse_transaksi_items(layanan_ids, qtys)
             if not items_valid:
                 flash("Layanan atau berat cucian tidak valid.", "danger")
             else:
+                metode = request.form.get("metode_pembayaran", "Belum Lunas")
+                status_bayar = "Belum Lunas" if metode == "Belum Lunas" else request.form.get(
+                    "status_bayar", "Lunas"
+                )
                 header = (
                     pelanggan_id,
                     session["user_id"],
                     request.form.get("estimasi_selesai") or None,
                     total_berat,
                     total_biaya,
-                    request.form.get("status_bayar", "Belum Lunas"),
+                    status_bayar,
+                    metode,
+                    "Belum Diambil",
                     request.form.get("catatan", "").strip() or None,
                 )
                 tid = _simpan_transaksi(header, items_valid)
@@ -314,6 +345,52 @@ def nota_transaksi(tid):
         WHERE dt.transaksi_id = %s
     """, (tid,))
     return render_template("nota.html", transaksi=trx, detail_items=items)
+
+
+@app.route("/transaksi/<int:tid>/bayar", methods=["POST"])
+@login_required
+def transaksi_update_bayar(tid):
+    """Memperbarui status pembayaran transaksi menjadi Lunas atau Belum Lunas."""
+    trx = query_one(
+        "SELECT id, status_pembayaran FROM transaksi WHERE id = %s",
+        (tid,)
+    )
+    if not trx:
+        abort(404)
+
+    status_baru = request.form.get("status_pembayaran")
+    if status_baru not in ("Lunas", "Belum Lunas"):
+        status_baru = "Lunas" if trx["status_pembayaran"] != "Lunas" else "Belum Lunas"
+
+    execute(
+        "UPDATE transaksi SET status_pembayaran = %s WHERE id = %s",
+        (status_baru, tid)
+    )
+    flash(f"Status pembayaran diperbarui menjadi {status_baru}.", "success")
+    return redirect(url_for("nota_transaksi", tid=tid))
+
+
+@app.route("/transaksi/<int:tid>/ambil", methods=["POST"])
+@login_required
+def transaksi_update_ambil(tid):
+    """Memperbarui status pengambilan cucian menjadi Diambil atau Belum Diambil."""
+    trx = query_one(
+        "SELECT id, status_pengambilan FROM transaksi WHERE id = %s",
+        (tid,)
+    )
+    if not trx:
+        abort(404)
+
+    status_baru = request.form.get("status_pengambilan")
+    if status_baru not in ("Diambil", "Belum Diambil"):
+        status_baru = "Diambil" if trx["status_pengambilan"] != "Diambil" else "Belum Diambil"
+
+    execute(
+        "UPDATE transaksi SET status_pengambilan = %s WHERE id = %s",
+        (status_baru, tid)
+    )
+    flash(f"Status pengambilan diperbarui menjadi {status_baru}.", "success")
+    return redirect(url_for("nota_transaksi", tid=tid))
 
 
 @app.errorhandler(403)

@@ -2,295 +2,226 @@
 {% block title %}Transaksi Baru — Putra Laundry{% endblock %}
 
 {% block content %}
-<div class="max-w-5xl mx-auto">
-  <!-- Header Halaman -->
-  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
-    <div>
-      <h2 class="text-xl sm:text-2xl font-bold text-slate-800">Buat Transaksi Baru 🧾</h2>
-      <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Input pesanan cucian pelanggan dan cetak nota otomatis.</p>
-    </div>
-    <a href="{{ url_for('dashboard') }}" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50 transition self-start">
-      ← Kembali ke Dashboard
-    </a>
+<div class="container py-4">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h3 class="mb-0">Transaksi Baru</h3>
+    <a href="{{ url_for('dashboard') }}" class="btn btn-outline-secondary btn-sm">← Kembali ke Dashboard</a>
   </div>
 
-  <form method="POST" action="{{ url_for('transaksi_baru') }}" id="formTransaksi" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-    
-    <!-- KOLOM KIRI (2/3): Data Pelanggan & Daftar Layanan -->
-    <div class="lg:col-span-2 space-y-6">
-      
-      <!-- Card 1: Pilih Pelanggan -->
-      <div class="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-xs">
-        <div class="flex items-center justify-between mb-4">
-          <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
-            <span class="w-6 h-6 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center text-xs font-bold">1</span>
-            Data Pelanggan
-          </h3>
-          <a href="{{ url_for('pelanggan_tambah') }}" class="text-xs font-semibold text-sky-600 hover:text-sky-700">
-            + Pelanggan Baru
-          </a>
+  <div class="card shadow-sm">
+    <div class="card-body p-4">
+      <form method="POST" action="{{ url_for('transaksi_baru') }}" id="form-transaksi">
+
+        <!-- REVISI 3: Pilih Pelanggan Lama atau Input Pelanggan Baru langsung -->
+        <div class="mb-3">
+          <label class="form-label fw-bold">Data Pelanggan</label><br>
+          <label class="me-4">
+            <input type="radio" name="mode_pelanggan" value="lama" checked onchange="togglePelanggan()">
+            Pelanggan Lama
+          </label>
+          <label>
+            <input type="radio" name="mode_pelanggan" value="baru" onchange="togglePelanggan()">
+            Pelanggan Baru (Langsung Isi)
+          </label>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1.5">Pilih Pelanggan *</label>
-            <select name="pelanggan_id" id="pelangganSelect" required onchange="updateInfoPelanggan()"
-                    class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-500 bg-white">
-              <option value="" data-hp="-" data-alamat="-">-- Pilih Pelanggan --</option>
-              {% for p in pelanggan_list %}
-                <option value="{{ p.id }}" data-hp="{{ p.no_whatsapp or '-' }}" data-alamat="{{ p.alamat or '-' }}">
-                  {{ p.nama }} ({{ p.no_whatsapp or 'Tanpa WA' }})
-                </option>
-              {% endfor %}
+        <div id="box-pelanggan-lama" class="mb-4">
+          <select name="pelanggan_id" id="pelanggan_id" class="form-select">
+            <option value="">-- Pilih Pelanggan --</option>
+            {% for p in pelanggan_list %}
+              <option value="{{ p.id }}">{{ p.nama }} ({{ p.no_whatsapp }})</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div id="box-pelanggan-baru" class="mb-4 p-3 border rounded bg-light" style="display: none;">
+          <div class="row g-2">
+            <div class="col-md-6">
+              <label class="form-label">Nama Pelanggan Baru <span class="text-danger">*</span></label>
+              <input type="text" name="pelanggan_nama_baru" id="pelanggan_nama_baru" class="form-control" placeholder="Contoh: Budi Santoso">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">No. WhatsApp <span class="text-danger">*</span></label>
+              <input type="text" name="pelanggan_wa_baru" id="pelanggan_wa_baru" class="form-control" placeholder="08xxxxxxxxxx">
+            </div>
+            <div class="col-12">
+              <label class="form-label">Alamat (Opsional)</label>
+              <input type="text" name="pelanggan_alamat_baru" class="form-control" placeholder="Alamat pelanggan">
+            </div>
+            <div class="col-12 mt-2">
+              <label>
+                <input type="checkbox" name="pelanggan_member_baru" value="1">
+                Daftarkan sebagai Member
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Daftar Item Layanan -->
+        <div class="mb-3">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <label class="form-label fw-bold mb-0">Rincian Layanan Cucian</label>
+            <button type="button" class="btn btn-outline-primary btn-sm" onclick="tambahBaris()">
+              + Tambah Layanan
+            </button>
+          </div>
+
+          <div id="container-layanan">
+            <div class="row g-2 mb-2 align-items-center baris-layanan">
+              <div class="col-md-6">
+                <select name="layanan_id[]" class="form-select select-layanan" required onchange="hitungTotal()">
+                  <option value="" data-tarif="0">-- Pilih Layanan --</option>
+                  {% for l in layanan_list %}
+                    <option value="{{ l.id }}" data-tarif="{{ l.tarif_per_kg }}">
+                      {{ l.nama_layanan }} — {{ l.tarif_per_kg | rupiah }}/kg
+                    </option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="col-md-3">
+                <div class="input-group">
+                  <input type="number" step="0.1" min="0.1" name="qty[]" class="form-control input-qty" placeholder="Berat" required oninput="hitungTotal()">
+                  <span class="input-group-text">kg</span>
+                </div>
+              </div>
+              <div class="col-md-2 text-end fw-semibold subtotal-text">
+                Rp 0
+              </div>
+              <div class="col-md-1 text-end">
+                <button type="button" class="btn btn-outline-danger btn-sm" onclick="hapusBaris(this)" title="Hapus baris">×</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="d-flex justify-content-end mt-2 pt-2 border-top">
+            <h5 class="mb-0">Estimasi Total: <span id="grand-total" class="text-primary">Rp 0</span></h5>
+          </div>
+        </div>
+
+        <!-- Estimasi Selesai & Catatan -->
+        <div class="row g-3 mb-3">
+          <div class="col-md-6">
+            <label class="form-label fw-bold">Estimasi Selesai</label>
+            <input type="datetime-local" name="estimasi_selesai" class="form-control">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-bold">Catatan (Opsional)</label>
+            <input type="text" name="catatan" class="form-control" placeholder="Contoh: Jangan pakai pewangi">
+          </div>
+        </div>
+
+        <!-- REVISI 4 & 5: Metode Pembayaran (termasuk Belum Lunas) + QRIS Dummy -->
+        <div class="row g-3 mb-3">
+          <div class="col-md-6">
+            <label class="form-label fw-bold">Metode Pembayaran</label>
+            <select name="metode_pembayaran" id="metode_pembayaran" class="form-select" onchange="toggleQris()">
+              <option value="Belum Lunas" selected>Belum Lunas</option>
+              <option value="Tunai">Tunai</option>
+              <option value="QRIS">QRIS</option>
+              <option value="Transfer">Transfer</option>
             </select>
           </div>
-
-          <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1.5">Estimasi Selesai *</label>
-            <input type="datetime-local" name="estimasi_selesai" required
-                   class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-500">
-          </div>
-        </div>
-
-        <!-- Info Preview Pelanggan -->
-        <div id="infoPelangganBox" class="mt-3 p-3 rounded-xl bg-slate-50 border border-slate-200/70 text-xs text-slate-600 hidden">
-          <div class="flex flex-wrap gap-x-6 gap-y-1">
-            <span>📱 WhatsApp: <strong id="previewHp" class="text-slate-800">-</strong></span>
-            <span>📍 Alamat: <strong id="previewAlamat" class="text-slate-800">-</strong></span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Card 2: Item Layanan Laundry -->
-      <div class="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-xs">
-        <div class="flex items-center justify-between mb-4">
-          <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
-            <span class="w-6 h-6 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center text-xs font-bold">2</span>
-            Rincian Layanan Cucian
-          </h3>
-          <button type="button" onclick="tambahBarisLayanan()" 
-                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-50 text-sky-700 hover:bg-sky-100 text-xs font-bold transition">
-            + Tambah Item
-          </button>
-        </div>
-
-        <div id="daftarItemContainer" class="space-y-3">
-          <!-- Baris Item Pertama -->
-          <div class="item-row p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/80 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-            <div class="sm:col-span-6">
-              <label class="block text-[11px] font-semibold text-slate-500 mb-1">Jenis Layanan</label>
-              <select name="layanan_id[]" required onchange="hitungTotal()"
-                      class="layanan-select w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-800 focus:outline-none focus:border-sky-500">
-                <option value="" data-harga="0" data-satuan="kg">-- Pilih Layanan --</option>
-                {% for l in layanan_list %}
-                  <option value="{{ l.id }}" data-harga="{{ l.tarif_per_kg }}" data-satuan="kg">
-                    {{ l.nama_layanan }} — {{ l.tarif_per_kg | rupiah }}/kg
-                  </option>
-                {% endfor %}
-              </select>
-            </div>
-
-            <div class="sm:col-span-3">
-              <label class="block text-[11px] font-semibold text-slate-500 mb-1">Berat / Qty</label>
-              <div class="relative">
-                <input type="number" name="qty[]" step="0.1" min="0.1" value="1" required oninput="hitungTotal()"
-                       class="qty-input w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-800 focus:outline-none focus:border-sky-500">
-                <span class="satuan-label absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-slate-400">kg</span>
-              </div>
-            </div>
-
-            <div class="sm:col-span-3 flex items-center justify-between sm:justify-end gap-2">
-              <div class="text-left sm:text-right">
-                <p class="text-[10px] text-slate-400 font-medium">Subtotal</p>
-                <p class="subtotal-text text-xs sm:text-sm font-bold text-slate-800">Rp 0</p>
-              </div>
-              <button type="button" onclick="hapusBarisLayanan(this)" title="Hapus Item"
-                      class="btn-hapus hidden p-2 rounded-lg text-rose-500 hover:bg-rose-50 transition">
-                🗑️
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Catatan Tambahan -->
-        <div class="mt-4 pt-4 border-t border-slate-100">
-          <label class="block text-xs font-semibold text-slate-600 mb-1.5">Catatan Cucian (Opsional)</label>
-          <input type="text" name="catatan" placeholder="Contoh: Pisahkan baju putih, jangan pakai pewangi menyengat..."
-                 class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-xs sm:text-sm text-slate-800 focus:outline-none focus:border-sky-500">
-        </div>
-      </div>
-    </div>
-
-    <!-- KOLOM KANAN (1/3): Ringkasan Pembayaran -->
-    <div class="lg:col-span-1">
-      <div class="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-xs sticky top-20 space-y-5">
-        <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
-          <span class="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center text-xs font-bold">3</span>
-          Ringkasan & Pembayaran
-        </h3>
-
-        <!-- Total Tagihan Box -->
-        <div class="p-4 rounded-xl bg-sky-50/80 border border-sky-200/70">
-          <p class="text-xs font-medium text-sky-700">Total Tagihan</p>
-          <p id="grandTotalText" class="text-2xl font-bold text-sky-900 mt-0.5">Rp 0</p>
-          <input type="hidden" name="total_harga" id="grandTotalInput" value="0">
-        </div>
-
-        <!-- Status Pembayaran -->
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1.5">Status Pembayaran</label>
-          <div class="grid grid-cols-2 gap-2">
-            <label class="cursor-pointer">
-              <input type="radio" name="status_bayar" value="Lunas" checked onchange="toggleBayarTunai()" class="peer sr-only">
-              <div class="text-center py-2 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 peer-checked:bg-emerald-600 peer-checked:text-white peer-checked:border-emerald-600 transition">
-                ✅ Lunas Sekarang
-              </div>
-            </label>
-            <label class="cursor-pointer">
-              <input type="radio" name="status_bayar" value="Belum Lunas" onchange="toggleBayarTunai()" class="peer sr-only">
-              <div class="text-center py-2 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 peer-checked:bg-amber-500 peer-checked:text-white peer-checked:border-amber-500 transition">
-                ⏳ Bayar Nanti
-              </div>
-            </label>
-          </div>
-        </div>
-
-        <!-- Kalkulator Kembalian (Muncul jika Lunas) -->
-        <div id="kalkulatorTunaiBox" class="space-y-3 pt-2 border-t border-slate-100">
-          <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1">Metode Pembayaran</label>
-            <select name="metode_bayar" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs sm:text-sm bg-white">
-              <option value="Tunai">💵 Tunai (Cash)</option>
-              <option value="QRIS">📱 QRIS</option>
-              <option value="Transfer">🏦 Transfer Bank</option>
+          <div class="col-md-6">
+            <label class="form-label fw-bold">Status Pembayaran Awal</label>
+            <select name="status_bayar" id="status_bayar" class="form-select">
+              <option value="Belum Lunas" selected>Belum Lunas</option>
+              <option value="Lunas">Lunas</option>
             </select>
           </div>
-
-          <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1">Uang Diterima (Rp)</label>
-            <input type="number" name="uang_bayar" id="uangBayarInput" min="0" placeholder="0" oninput="hitungKembalian()"
-                   class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-800 focus:outline-none focus:border-emerald-500">
-          </div>
-
-          <div class="flex items-center justify-between text-xs pt-1">
-            <span class="text-slate-500 font-medium">Kembalian:</span>
-            <span id="kembalianText" class="font-bold text-emerald-600 text-sm">Rp 0</span>
-          </div>
         </div>
 
-        <button type="submit" 
-                class="w-full py-3 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 active:scale-[0.99] text-white font-bold text-sm shadow-sm transition flex items-center justify-center gap-2">
-          <span>Simpan & Cetak Nota</span>
-          <span>→</span>
-        </button>
-      </div>
-    </div>
+        <div id="box-qris" class="mb-4 p-3 border rounded text-center bg-white" style="display: none; max-width: 300px;">
+          <p class="fw-bold mb-2">Scan QRIS Putra Laundry (Dummy)</p>
+          <img src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=PUTRA-LAUNDRY-QRIS-DUMMY"
+               alt="QRIS Dummy" class="img-thumbnail mb-2">
+          <p class="text-muted small mb-0">Simulasi pembayaran QRIS.<br>Total: <strong id="qris-total">Rp 0</strong></p>
+        </div>
 
-  </form>
+        <div class="d-flex justify-content-end gap-2">
+          <a href="{{ url_for('dashboard') }}" class="btn btn-secondary">Batal</a>
+          <button type="submit" class="btn btn-primary px-4">Simpan Transaksi</button>
+        </div>
+
+      </form>
+    </div>
+  </div>
 </div>
-{% endblock %}
 
-{% block scripts %}
 <script>
-  function formatRupiah(angka) {
-    return "Rp " + Math.round(angka).toLocaleString("id-ID");
-  }
+  function togglePelanggan() {
+    const mode = document.querySelector('input[name="mode_pelanggan"]:checked').value;
+    const boxLama = document.getElementById('box-pelanggan-lama');
+    const boxBaru = document.getElementById('box-pelanggan-baru');
+    const selectLama = document.getElementById('pelanggan_id');
+    const namaBaru = document.getElementById('pelanggan_nama_baru');
+    const waBaru = document.getElementById('pelanggan_wa_baru');
 
-  function updateInfoPelanggan() {
-    const select = document.getElementById("pelangganSelect");
-    const opt = select.options[select.selectedIndex];
-    const box = document.getElementById("infoPelangganBox");
-    if (select.value) {
-      document.getElementById("previewHp").textContent = opt.getAttribute("data-hp");
-      document.getElementById("previewAlamat").textContent = opt.getAttribute("data-alamat");
-      box.classList.remove("hidden");
+    if (mode === 'lama') {
+      boxLama.style.display = 'block';
+      boxBaru.style.display = 'none';
+      selectLama.required = true;
+      namaBaru.required = false;
+      waBaru.required = false;
     } else {
-      box.classList.add("hidden");
+      boxLama.style.display = 'none';
+      boxBaru.style.display = 'block';
+      selectLama.required = false;
+      namaBaru.required = true;
+      waBaru.required = true;
     }
   }
 
-  function tambahBarisLayanan() {
-    const container = document.getElementById("daftarItemContainer");
-    const firstRow = container.querySelector(".item-row");
-    const newRow = firstRow.cloneNode(true);
-
-    newRow.querySelector(".layanan-select").selectedIndex = 0;
-    newRow.querySelector(".qty-input").value = "1";
-    newRow.querySelector(".satuan-label").textContent = "kg";
-    newRow.querySelector(".subtotal-text").textContent = "Rp 0";
-
-    container.appendChild(newRow);
-    updateTombolHapus();
-  }
-
-  function hapusBarisLayanan(btn) {
-    const rows = document.querySelectorAll(".item-row");
-    if (rows.length > 1) {
-      btn.closest(".item-row").remove();
-      hitungTotal();
-      updateTombolHapus();
+  function toggleQris() {
+    const metode = document.getElementById('metode_pembayaran').value;
+    const statusBayar = document.getElementById('status_bayar');
+    document.getElementById('box-qris').style.display = (metode === 'QRIS') ? 'block' : 'none';
+    if (metode === 'Belum Lunas') {
+      statusBayar.value = 'Belum Lunas';
+    } else {
+      statusBayar.value = 'Lunas';
     }
   }
 
-  function updateTombolHapus() {
-    const rows = document.querySelectorAll(".item-row");
-    rows.forEach((row) => {
-      const btn = row.querySelector(".btn-hapus");
-      if (rows.length > 1) {
-        btn.classList.remove("hidden");
-      } else {
-        btn.classList.add("hidden");
-      }
-    });
+  function formatRupiah(angka) {
+    return 'Rp ' + Math.round(angka).toLocaleString('id-ID');
   }
 
   function hitungTotal() {
-    let grandTotal = 0;
-    document.querySelectorAll(".item-row").forEach((row) => {
-      const select = row.querySelector(".layanan-select");
-      const opt = select.options[select.selectedIndex];
-      const harga = parseFloat(opt.getAttribute("data-harga")) || 0;
-      const satuan = opt.getAttribute("data-satuan") || "kg";
-      const qty = parseFloat(row.querySelector(".qty-input").value) || 0;
-
-      const subtotal = harga * qty;
-      grandTotal += subtotal;
-
-      row.querySelector(".satuan-label").textContent = satuan;
-      row.querySelector(".subtotal-text").textContent = formatRupiah(subtotal);
+    let total = 0;
+    document.querySelectorAll('.baris-layanan').forEach(row => {
+      const sel = row.querySelector('.select-layanan');
+      const qtyInput = row.querySelector('.input-qty');
+      const subEl = row.querySelector('.subtotal-text');
+      const tarif = parseFloat(sel.options[sel.selectedIndex]?.dataset?.tarif || 0);
+      const qty = parseFloat(qtyInput.value || 0);
+      const sub = tarif * qty;
+      subEl.textContent = formatRupiah(sub);
+      total += sub;
     });
-
-    document.getElementById("grandTotalText").textContent = formatRupiah(grandTotal);
-    document.getElementById("grandTotalInput").value = grandTotal;
-    hitungKembalian();
+    document.getElementById('grand-total').textContent = formatRupiah(total);
+    document.getElementById('qris-total').textContent = formatRupiah(total);
   }
 
-  function hitungKembalian() {
-    const total = parseFloat(document.getElementById("grandTotalInput").value) || 0;
-    const bayar = parseFloat(document.getElementById("uangBayarInput").value) || 0;
-    const kembali = bayar - total;
-    const el = document.getElementById("kembalianText");
+  function tambahBaris() {
+    const container = document.getElementById('container-layanan');
+    const firstRow = container.querySelector('.baris-layanan');
+    const newRow = firstRow.cloneNode(true);
+    newRow.querySelector('.select-layanan').value = '';
+    newRow.querySelector('.input-qty').value = '';
+    newRow.querySelector('.subtotal-text').textContent = 'Rp 0';
+    container.appendChild(newRow);
+  }
 
-    if (bayar === 0) {
-      el.textContent = "Rp 0";
-      el.className = "font-bold text-slate-500 text-sm";
-    } else if (kembali < 0) {
-      el.textContent = "Kurang " + formatRupiah(Math.abs(kembali));
-      el.className = "font-bold text-rose-600 text-sm";
-    } else {
-      el.textContent = formatRupiah(kembali);
-      el.className = "font-bold text-emerald-600 text-sm";
+  function hapusBaris(btn) {
+    const rows = document.querySelectorAll('.baris-layanan');
+    if (rows.length > 1) {
+      btn.closest('.baris-layanan').remove();
+      hitungTotal();
     }
   }
 
-  function toggleBayarTunai() {
-    const status = document.querySelector('input[name="status_bayar"]:checked').value;
-    const box = document.getElementById("kalkulatorTunaiBox");
-    if (status === "Lunas") {
-      box.classList.remove("hidden");
-    } else {
-      box.classList.add("hidden");
-    }
-  }
+  // Inisialisasi saat halaman dibuka
+  togglePelanggan();
+  toggleQris();
 </script>
 {% endblock %}
